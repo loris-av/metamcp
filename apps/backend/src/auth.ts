@@ -61,6 +61,18 @@ if (process.env.OIDC_CLIENT_ID && process.env.OIDC_CLIENT_SECRET) {
     scopes: (process.env.OIDC_SCOPES || "openid email profile").split(" "),
     pkce: process.env.OIDC_PKCE !== "false", // Enable PKCE by default for security
     discoveryUrl: process.env.OIDC_DISCOVERY_URL,
+    // better-auth 1.7 moved the callback from /oauth2/callback/:id to
+    // /callback/:id. Keep the address already registered at the identity
+    // provider, so that upgrading (or rolling back) needs no change there. The
+    // frontend rewrites it to the new route (next.config.js).
+    redirectURI:
+      process.env.OIDC_REDIRECT_URI ||
+      (process.env.APP_URL
+        ? new URL(
+            `/api/auth/oauth2/callback/${process.env.OIDC_PROVIDER_ID || "oidc"}`,
+            process.env.APP_URL,
+          ).toString()
+        : undefined),
     authorizationUrl: process.env.OIDC_AUTHORIZATION_URL, //this is required due to a bug in better-auth: https://github.com/better-auth/better-auth/issues/3278
   };
 

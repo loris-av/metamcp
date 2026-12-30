@@ -23,6 +23,13 @@ const nextConfig = {
         source: "/.well-known/:path*",
         destination: `${backendUrl}/.well-known/:path*`,
       },
+      // Former SSO callback, still registered at the identity provider
+      // (see redirectURI in apps/backend/src/auth.ts). Must stay before the
+      // generic /api/auth rule.
+      {
+        source: "/api/auth/oauth2/callback/:id",
+        destination: `${backendUrl}/api/auth/callback/:id`,
+      },
       // Auth API endpoints
       {
         source: "/api/auth/:path*",
