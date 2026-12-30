@@ -1,15 +1,16 @@
-# Use the official uv image as base
-FROM ghcr.io/astral-sh/uv:debian AS base
+# Minimal base, pinned by digest (read on 2026-12-30). This fork only talks to MCP
+# servers over HTTP, so the image ships neither uv nor npx: a STDIO server using
+# them would not start.
+FROM node:24-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS base
 
-# Install Node.js and pnpm directly
-RUN apt-get update && apt-get install -y \
-    curl \
-    gnupg \
-    && curl -fsSL https://deb.nodesource.com/setup_24.x | bash - \
-    && apt-get install -y nodejs \
-    && npm install -g pnpm@10.12.0 \
-    && apt-get clean \
-    && rm -rf /var/lib/apt/lists/*
+# Same pnpm version as "packageManager" in package.json, otherwise pnpm downloads
+# a second copy of itself. npm is removed afterwards: nothing uses it, and its
+# bundled dependencies carry their own CVEs.
+RUN apt-get update && apt-get upgrade -y \
+    && apt-get install -y --no-install-recommends ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && npm install -g pnpm@10.34.10 \
+    && rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx /root/.npm
 
 # Install dependencies only when needed
 FROM base AS deps
@@ -68,13 +69,14 @@ LABEL org.opencontainers.image.licenses="MIT"
 LABEL org.opencontainers.image.title="MetaMCP"
 LABEL org.opencontainers.image.vendor="metatool-ai"
 
-# Install curl for health checks
-RUN apt-get update && apt-get install -y curl postgresql-client && apt-get clean && rm -rf /var/lib/apt/lists/*
+# curl and wget for health checks (the compose file uses wget), postgresql-client
+# for pg_isready in the entrypoint
+RUN apt-get update && apt-get install -y --no-install-recommends curl wget postgresql-client && rm -rf /var/lib/apt/lists/*
 
 # Create non-root user with proper home directory
-RUN addgroup --system --gid 1001 nodejs
-RUN adduser --system --uid 1001 --home /home/nextjs nextjs && \
-    mkdir -p /home/nextjs/.cache/node/corepack /home/nextjs/.cache/uv && \
+RUN groupadd --system --gid 1001 nodejs
+RUN useradd --system --uid 1001 --gid nodejs --no-log-init --home-dir /home/nextjs nextjs && \
+    mkdir -p /home/nextjs/.cache/node/corepack && \
     chown -R nextjs:nodejs /home/nextjs
 
 # Copy built applications
