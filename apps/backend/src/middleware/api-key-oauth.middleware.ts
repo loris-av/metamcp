@@ -4,6 +4,7 @@ import express from "express";
 import logger from "@/utils/logger";
 
 import { ApiKeysRepository } from "../db/repositories/api-keys.repo";
+import { oauthRepository } from "../db/repositories/oauth.repo";
 import {
   authRateLimiter,
   getAuthRateLimitIdentifier,
@@ -46,71 +47,37 @@ function getBaseUrl(req: express.Request): string {
 }
 
 /**
- * Validates OAuth bearer token using MCP token introspection
- * @param token OAuth bearer token
- * @param req Express request object
- * @returns OAuth validation result
+ * Validates an OAuth bearer token against the token store.
+ *
+ * Reads the repository directly instead of calling our own /oauth/introspect
+ * over HTTP: that request went through APP_URL, which the container cannot
+ * reach when the load balancer does not support hairpin NAT.
+ *
+ * An expired row is left in place: it still holds the refresh token the client
+ * needs to renew its access. cleanupExpired() removes it once both have expired.
  */
-async function validateOAuthToken(
-  token: string,
-  req: express.Request,
-): Promise<{
+export async function validateOAuthToken(token: string): Promise<{
   valid: boolean;
   user_id?: string;
   scopes?: string[];
   error?: string;
 }> {
-  try {
-    // Check if this is our MCP OAuth token format
-    if (token.startsWith("mcp_token_")) {
-      // For MCP tokens, use introspection endpoint to validate
-      // This allows us to check against the stored token data
-      try {
-        const baseUrl = getBaseUrl(req);
-        const introspectUrl = new URL("/oauth/introspect", baseUrl);
-
-        const introspectRequest = new Request(introspectUrl.toString(), {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({ token }),
-        });
-
-        const introspectResponse = await fetch(introspectRequest);
-
-        if (!introspectResponse.ok) {
-          return { valid: false, error: "Token introspection failed" };
-        }
-
-        const introspectData = (await introspectResponse.json()) as {
-          active?: boolean;
-          sub?: string;
-          scope?: string;
-        };
-
-        if (!introspectData.active) {
-          return { valid: false, error: "Token is not active" };
-        }
-
-        return {
-          valid: true,
-          user_id: introspectData.sub,
-          scopes: introspectData.scope
-            ? introspectData.scope.split(" ")
-            : ["admin"],
-        };
-      } catch (error) {
-        logger.error("Error introspecting MCP token:", error);
-        return { valid: false, error: "Token validation failed" };
-      }
-    }
-
-    // Token is not a recognized MCP token format
+  if (!token.startsWith("mcp_token_")) {
     return { valid: false, error: "Unsupported token format" };
+  }
+  try {
+    const tokenData = await oauthRepository.getAccessToken(token);
+    if (!tokenData || Date.now() > tokenData.expires_at.getTime()) {
+      return { valid: false, error: "Token is not active" };
+    }
+    return {
+      valid: true,
+      user_id: tokenData.user_id,
+      scopes: tokenData.scope ? tokenData.scope.split(" ") : ["admin"],
+    };
   } catch (error) {
     logger.error("Error validating OAuth token:", error);
-    return { valid: false, error: "OAuth validation failed" };
+    return { valid: false, error: "Token validation failed" };
   }
 }
 
@@ -240,7 +207,7 @@ export const authenticateApiKey = async (
 
       // If token looks like OAuth token or came from Authorization header, try OAuth first
       if (isOAuthLikeToken || source === "authorization") {
-        const oauthResult = await validateOAuthToken(token, req);
+        const oauthResult = await validateOAuthToken(token);
 
         if (oauthResult.valid) {
           // OAuth token valid - perform access control and pass
@@ -310,7 +277,7 @@ export const authenticateApiKey = async (
       }
 
       // Validate OAuth token
-      const oauthResult = await validateOAuthToken(token, req);
+      const oauthResult = await validateOAuthToken(token);
 
       if (oauthResult.valid) {
         // OAuth token valid - perform access control and pass

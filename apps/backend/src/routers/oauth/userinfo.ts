@@ -41,8 +41,8 @@ userinfoRouter.get("/oauth/userinfo", async (req, res) => {
     }
 
     // Check if token has expired
+    // (the row stays: it still holds the refresh token, see cleanupExpired)
     if (Date.now() > tokenData.expires_at.getTime()) {
-      await oauthRepository.deleteAccessToken(token);
       return res.status(401).json({
         error: "invalid_token",
         error_description: "Access token has expired",

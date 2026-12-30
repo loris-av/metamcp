@@ -464,8 +464,8 @@ tokenRouter.post("/oauth/introspect", async (req, res) => {
     }
 
     // Check if token has expired
+    // (the row stays: it still holds the refresh token, see cleanupExpired)
     if (Date.now() > tokenData.expires_at.getTime()) {
-      await oauthRepository.deleteAccessToken(token);
       return res.json({
         active: false,
       });
