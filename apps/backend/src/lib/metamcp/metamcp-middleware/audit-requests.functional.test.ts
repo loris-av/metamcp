@@ -1,5 +1,5 @@
 import { CallToolRequest } from "@modelcontextprotocol/sdk/types.js";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/db/repositories/mcp-request-audit-logs.repo", () => ({
   mcpRequestAuditLogsRepository: {
@@ -30,6 +30,19 @@ const baseContext: MetaMCPHandlerContext = {
 };
 
 describe("createAuditCallToolMiddleware", () => {
+  beforeEach(() => vi.stubEnv("MCP_AUDIT_LOG", "true"));
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("records nothing unless MCP_AUDIT_LOG is enabled", async () => {
+    vi.stubEnv("MCP_AUDIT_LOG", "");
+    const createAuditLog = vi.fn().mockResolvedValue(undefined);
+    const handler = createAuditCallToolMiddleware({ createAuditLog })(
+      async () => ({ content: [] }),
+    );
+    await handler(baseRequest, baseContext);
+    expect(createAuditLog).not.toHaveBeenCalled();
+  });
+
   it("records successful tool calls without arguments or response payload", async () => {
     const createAuditLog = vi.fn().mockResolvedValue(undefined);
     const middleware = createAuditCallToolMiddleware({

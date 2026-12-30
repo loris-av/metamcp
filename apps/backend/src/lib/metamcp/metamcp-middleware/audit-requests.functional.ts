@@ -46,6 +46,12 @@ export function createAuditCallToolMiddleware(
     options.createAuditLog?.bind(mcpRequestAuditLogsRepository) ??
     mcpRequestAuditLogsRepository.create.bind(mcpRequestAuditLogsRepository);
 
+  // Records who called which tool. Off unless MCP_AUDIT_LOG=true: naming the
+  // people behind the calls is a decision for the operator, not a default.
+  if (process.env.MCP_AUDIT_LOG !== "true") {
+    return (handler) => handler;
+  }
+
   return (handler: CallToolHandler): CallToolHandler => {
     return async (request, context) => {
       const startTime = performance.now();
