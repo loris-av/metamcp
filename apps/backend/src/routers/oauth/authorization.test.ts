@@ -489,6 +489,16 @@ describe("POST /oauth/token (refresh_token)", () => {
     expect(res.status).toBe(401);
   });
 
+  it("logs a refusal without any secret", async () => {
+    const { default: logger } = await import("@/utils/logger");
+    vi.mocked(logger.warn).mockClear();
+    await refresh({}, { client_id: "conf", client_secret: "nope-secret" });
+    const logged = JSON.stringify(vi.mocked(logger.warn).mock.calls);
+    expect(logged).toContain("status=401");
+    expect(logged).toContain("sent=client_id+client_secret");
+    expect(logged).not.toMatch(/nope-secret|mcp_refresh_1/);
+  });
+
   it("rejects a missing client_id", async () => {
     const res = await refresh({});
     expect(res.status).toBe(400);

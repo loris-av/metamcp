@@ -180,6 +180,20 @@ function authenticateClient(
  * Supports authorization_code and refresh_token grant types
  */
 tokenRouter.post("/oauth/token", rateLimitToken, async (req, res) => {
+  // A refused request is otherwise invisible: the client just asks its user to
+  // reconnect. Says how the client identified itself, never with what.
+  res.on("finish", () => {
+    if (res.statusCode < 400) return;
+    const sent = [
+      typeof req.body?.client_id === "string" && "client_id",
+      typeof req.body?.client_secret === "string" && "client_secret",
+      req.headers.authorization?.startsWith("Basic ") && "basic",
+    ].filter(Boolean);
+    logger.warn(
+      `OAuth token request refused: status=${res.statusCode} grant_type=${JSON.stringify(req.body?.grant_type)?.slice(0, 40)} sent=${sent.join("+") || "nothing"}`,
+    );
+  });
+
   try {
     // Check if body was parsed correctly
     if (!req.body || typeof req.body !== "object") {
